@@ -38,10 +38,6 @@ settings = {
         str(D / f"bitter/extensions/{name}.ts") for name in ["agents", "jobs"]
     ],
 }
-managed = D / "home/.pi/agent/extensions/orca-agent-status.ts"
-owner_only = os.environ["OWNER_ONLY"] == "1"
-if owner_only:
-    settings["extensions"].append("!" + str(managed))
 (D / "home/.pi/agent/settings.json").write_text(json.dumps(settings))
 sp.run(["git", "init", "-q", work], check=True)
 sp.run(
@@ -89,7 +85,6 @@ cli("repo", "add", "--path", str(work))
 def launch(tag):
     cmd = (
         f"exec env TAG={tag} NODE_OPTIONS=--require={D}/tap.cjs {D}/bin/pi "
-        + (f"-e {managed} " if owner_only else "")
         + (f"-e {D}/bridge.ts " if mode == "staged" else "")
         + "HELLO"
     )
@@ -123,6 +118,7 @@ suite = [
     "resume",
     "batch",
     "stopjob",
+    "timeout",
     "draft",
     "collect",
 ]
@@ -130,8 +126,6 @@ cases = sys.argv[2:] or suite
 assert len(set(cases)) == len(cases) and set(cases) <= set(suite), suite
 print(
     mode,
-    "owner_only",
-    owner_only,
     "latency",
     os.environ["DELAY_MS"],
     "ms",
@@ -235,7 +229,8 @@ def submit(tag):
             do(
                 "job_run",
                 command=cmd,
-                notify=tag in ("job", "fail", "draft", "collect"),
+                notify=tag in ("job", "fail", "draft", "collect", "timeout"),
+                **({"timeoutSeconds": 10} if tag == "timeout" else {}),
             ),
         )
     if tag in ("mixed", "batch"):
@@ -314,7 +309,7 @@ if "draft" in cases:
     term(handles["draft"], "send", "--text", draft_text)
     until(lambda: draft_text in term(handles["draft"], "read", "--screen"))
 for t in cases:
-    if t not in ("cancel", "stopjob", "reload", "resume"):
+    if t not in ("cancel", "stopjob", "reload", "resume", "timeout"):
         go(t)
 for t in ("cancel", "stopjob"):
     if t in cases:
@@ -372,6 +367,8 @@ for t in second:
     print(t, "second", state)
     check(t, state == ("working" if staged else "done"), "wrong second state")
     go(t, 1)
+if "timeout" in cases:
+    until(lambda: any(v.get("reply", "").startswith('ACK {"from":') for v in rows("timeout")), 16)
 # Leave the terminal quiet beyond the final wake to catch duplicate hook posts.
 time.sleep(2.6)
 final = states()
@@ -400,7 +397,7 @@ for t in cases:
     check(t, all(e["status"] == 204 for e in ev), "hook HTTP error")
     if t not in ("agent", "nested", "cancel", "mixed"):
         check(t, all(not e["cards"] for e in ev), "job appeared as agent")
-    if t in ("agent", "job", "fail", "draft"):
+    if t in ("agent", "job", "fail", "draft", "timeout"):
         check(t, len(wakes) == 1 and wakes[0]["from"] == receipt(t)[0], "bad wake")
         if wakes:
             check(
@@ -409,6 +406,8 @@ for t in cases:
                 and any(v.get("reply", "").startswith('ACK {"from":') for v in rows(t)),
                 "missing wake reply",
             )
+        if t == "timeout" and wakes:
+            check(t, wakes[0]["completion"]["reason"] == "timeout", "missing timeout")
         if t == "fail" and wakes:
             check(t, wakes[0]["completion"]["exitCode"] == 7, "missing failure")
     else:
@@ -430,9 +429,9 @@ for t in cases:
             not ended(t) and any(v.get("tool") == "stop" for v in rows(t)),
             "not cancelled",
         )
-    elif t not in ("reload", "resume"):
+    elif t not in ("reload", "resume", "timeout"):
         check(t, ended(t), "worker did not finish")
-    if t in ("reload", "resume", "cancel", "stopjob"):
+    if t in ("reload", "resume", "cancel", "stopjob", "timeout"):
         pid = Path(t + "0.start").read_text().strip()
         check(t, not Path("/proc", pid).exists(), "worker still alive")
     if t in second or t in ("mixed", "batch"):

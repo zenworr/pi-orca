@@ -1,4 +1,5 @@
-import type { ExtensionAPI } from '@earendil-works/pi-coding-agent';
+import { join } from 'node:path';
+import { getAgentDir, type ExtensionAPI } from '@earendil-works/pi-coding-agent';
 
 const channel = 'task:subagent:lifecycle';
 type Phase = 'started' | 'completed' | 'failed' | 'aborted';
@@ -77,6 +78,11 @@ export default function orca(pi: ExtensionAPI) {
       }
     }
     const off = [
+      // Its factory resets a process-wide delivery queue. A child must not
+      // load it, even if the hook later rejects the child's session events.
+      pi.events.on('bitter-pi:children:root-only', exclude => {
+        if (typeof exclude === 'function') exclude(join(getAgentDir(), 'extensions', 'orca-agent-status.ts'));
+      }),
       listen('agents:start', s => agent(s, 'started')),
       listen('agents:end', s => agent(s, s.state === 'completed' ? 'completed' : s.state === 'error' ? 'failed' : 'aborted')),
       listen('agents:idle', () => refresh?.()),

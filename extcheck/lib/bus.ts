@@ -17,6 +17,8 @@ export default function bus(pi: ExtensionAPI) {
   pi.registerCommand('exercise-bus', {
     async handler(previous, ctx) {
       const sessionId = ctx.sessionManager.getSessionId();
+      const rootOnly: string[] = [];
+      pi.events.emit('bitter-pi:children:root-only', (file: string) => rootOnly.push(file));
       const child = { sessionId, parentId: sessionId, id: 'worker', invocation: 1 };
       const foreign = { ...child, sessionId: previous || 'another-session' };
       const emit = (name: string, data: object) => pi.events.emit(`bitter-pi:${name}`, data);
@@ -51,7 +53,7 @@ export default function bus(pi: ExtensionAPI) {
       agents = false;
       emit('agents:idle', { sessionId });
       const idle = changes();
-      writeFileSync('observed.json', JSON.stringify({ sessionId, unrelated, background, started, cancelled, retried, pending, idle }));
+      writeFileSync('observed.json', JSON.stringify({ sessionId, rootOnly, unrelated, background, started, cancelled, retried, pending, idle }));
     },
   });
 }

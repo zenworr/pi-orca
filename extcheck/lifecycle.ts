@@ -10,11 +10,13 @@ export default {
     for (const command of ['', '/reload', '/new']) {
       if (command) await t.prompt(command);
       await t.prompt(`/exercise-bus ${command === '/new' ? previous : ''}`.trim());
-      const { sessionId, unrelated, background, started, cancelled, retried, pending, idle } =
+      const { sessionId, rootOnly, unrelated, background, started, cancelled, retried, pending, idle } =
         JSON.parse(readFileSync(log, 'utf8'));
       unlinkSync(log);
       if (command) t.check((sessionId !== previous) === (command === '/new'), `session after ${command}`);
       previous = sessionId;
+      t.check(rootOnly.length === 1 && rootOnly[0].endsWith('/extensions/orca-agent-status.ts'),
+        'only the pane status hook is kept out of child loaders');
       t.check(!unrelated.length, 'foreign activity is ignored');
       const workflow = background[0], child = started[0];
       t.check(background.length === 1 && workflow.id && workflow.mode === 'workflow' && workflow.status === 'started',

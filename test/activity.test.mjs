@@ -103,3 +103,11 @@ test('old agents status cannot strand a newer job', t => {
   const p = pane(t); p.busy.agents = true; delete p.busy.running;
   p.jobs(true); p.jobs(false); assert.deepEqual(p.phases(),['started','completed']);
 });
+
+test('only the managed status file stays in the root, never after shutdown', t => {
+  const p = pane(t); const found = [];
+  const query = () => p.events.emit('bitter-pi:children:root-only', file => found.push(file));
+  query(); p.pi.emit('session_shutdown', { reason: 'quit' }); query();
+  assert.equal(found.length, 1);
+  assert.match(found[0], /\/extensions\/orca-agent-status\.ts$/);
+});

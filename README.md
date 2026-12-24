@@ -9,12 +9,16 @@ RPC, and Orca structured chat.
 
 Tested with Pi 1.11.0 and Orca 1.4.321. Use a Bitter Pi build that publishes
 `agents:start`, `agents:end`, `agents:idle`, `jobs:changed` and reports
-`running` separately from `busy` on both status queries (not 1.5.2). All input
+`running` separately from `busy` on both status queries, and supports the
+`children:root-only` query (not 1.5.2). All input
 channels have the `bitter-pi:` prefix. Older status replies are ignored: they
 cannot tell the mapper when work ends. The extension requires no runtime
 install besides Pi. For a controlled trial, add `-e /absolute/path/to/pi-orca/index.ts`
 to a **new** Orca Pi terminal with the compatible extensions loaded. Remove
-that argument and start a fresh terminal to undo. Don't reload an active
+that argument and start a fresh terminal to undo. CLI-only flags can disappear
+on restart. For a persistent trial, register this package once in the private
+pilot profile and load exactly one compatible copy of Bitter Pi. Do not layer
+a second checkout over the installed version. Don't reload an active
 session to install it: Bitter Pi may cancel its work on reload or switch.
 
 - One `task:subagent:lifecycle` row per actual child invocation, including
@@ -39,11 +43,11 @@ session to install it: Bitter Pi may cancel its work on reload or switch.
 A child loading the stock Orca status extension in the same Node process can
 reset an in-flight status queue. In a zero-latency model test this hid some
 child cards until a later event even though the pane stayed **Working**.
-An isolated test with Pi's extension path filter excluding the managed file
-from auto-discovery and `-e` loading it only in the root eliminated that race.
-**Do not install that exclusion globally on its own**: terminals started
-without the root argument would lose status, including some self-restarts.
-No code here patches the managed hook or fabricates periodic updates.
+The mapper answers Bitter Pi's synchronous `children:root-only` query with
+the absolute path to the user-level `orca-agent-status.ts`. This keeps just
+that hook out of child discovery before its factory runs. The root still
+loads it normally, including on self-restart. No managed code, persistent
+filter, environment flag or periodic status update is needed.
 
 ## Checks
 
