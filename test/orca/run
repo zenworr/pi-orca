@@ -42,6 +42,7 @@ printf 'Bitter Pi fixture digest: '
 cp test.py "$D/"
 cd "$D"
 env -i SHELL=/bin/bash HOME="$D/home" USER="$(id -un)" TERM=xterm-256color LANG=C.UTF-8 \
+ XDG_CONFIG_HOME="$D/home/.config" ORCA_USER_DATA="$D/o" \
  TMPDIR="$D/tmp" ORCA_USER_DATA_PATH="$D/o" D="$D" DELAY_MS="${DELAY_MS:-200}" \
  PI_OFFLINE=1 PI_SKIP_VERSION_CHECK=1 \
  PATH="$D/bin:/usr/sbin:/usr/bin:/bin" \

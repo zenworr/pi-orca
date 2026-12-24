@@ -8,6 +8,10 @@ D = Path.cwd()
 mode = sys.argv[1]
 work = D / "work"
 assert os.getpid() == 1 and os.environ["D"] == str(D)
+assert Path.home() == D / "home"
+assert os.environ["ORCA_USER_DATA"] == os.environ["ORCA_USER_DATA_PATH"] == str(D / "o")
+assert os.environ["XDG_CONFIG_HOME"] == str(D / "home/.config")
+assert not (D / "o").exists()
 
 
 def cli(*args, raw=False):
