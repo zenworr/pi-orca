@@ -42,6 +42,8 @@ settings = {
         str(D / f"bitter/extensions/{name}.ts") for name in ["agents", "jobs"]
     ],
 }
+if mode == "staged":
+    settings["packages"] = [str(D / "bridge")]
 (D / "home/.pi/agent/settings.json").write_text(json.dumps(settings))
 sp.run(["git", "init", "-q", work], check=True)
 sp.run(
@@ -89,8 +91,7 @@ cli("repo", "add", "--path", str(work))
 def launch(tag):
     cmd = (
         f"exec env TAG={tag} NODE_OPTIONS=--require={D}/tap.cjs {D}/bin/pi "
-        + (f"-e {D}/bridge.ts " if mode == "staged" else "")
-        + "HELLO"
+        "HELLO"
     )
     return cli(
         "terminal",
@@ -134,7 +135,7 @@ print(
     os.environ["DELAY_MS"],
     "ms",
     "bridge sha256",
-    hashlib.sha256(Path("bridge.ts").read_bytes()).hexdigest() if staged else "-",
+    hashlib.sha256(Path("bridge/index.ts").read_bytes()).hexdigest() if staged else "-",
 )
 
 

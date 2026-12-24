@@ -20,7 +20,7 @@ DELAY_MS=0 ./run staged agent cancel  # fast live-card regression probe
 | `NODE_BIN` | `$HOME/.local/share/pi-node/current/bin/node` |
 | `BITTER_DIR` | `$HOME/Projects/bitter-pi` (copies only `src`, `extensions`, `package.json`) |
 | `BASELINE_BITTER` | `BITTER_DIR`; set to a previous snapshot for an older baseline |
-| `BRIDGE_TS` | `../../index.ts` relative to the runner; standalone extension using the Pi runtime |
+| `BRIDGE_DIR` | `../..` relative to the runner; staged runs install `package.json` and `index.ts` as a local Pi package |
 | `E2E_TMP` | runner directory; use a short path outside `/tmp` for Unix sockets |
 | `DELAY_MS` | `200` scripted model latency before tool choice and ACK; `0` is synchronous-response stress |
 
@@ -30,4 +30,4 @@ The scripted pi-ai provider (`mock.ts`) chooses real tools, never synthesizes th
 
 Cases: `agent`, `job`, `mixed` (agent then job), `nested` (child waits for grandchild), `batch` (two jobs), `cancel`, `stopjob`, `timeout` (real deadline), `fail` (exit 7), `repeat`, `reload`, `resume` (switch away and back to the same file), `draft` (park notice behind unsent editor text, submit later), `collect` (consume notify-enabled result via `wait`, no wake). All run concurrently by default.
 
-The managed status hook is always auto-discovered by the root. `DELAY_MS=0` is important: without Bitter Pi's child-only filter, loading the hook again in a subagent can discard an unsent card even if the pane correctly reports working. No explicit status CLI flag or settings exclusion is used here.
+The staged test uses Pi package discovery, not a one-off `-e` flag. The managed status hook is always auto-discovered by the root. `DELAY_MS=0` is important: without Bitter Pi's child-only filter, loading the hook again in a subagent can discard an unsent card even if the pane correctly reports working. No explicit status CLI flag or settings exclusion is used here.

@@ -1,12 +1,41 @@
 {
   "name": "pi-orca",
   "version": "0.1.0",
-  "private": true,
   "type": "module",
-  "description": "Bitter Pi activity for Orca terminal sessions",
-  "keywords": ["pi-package"],
-  "pi": { "extensions": ["./index.ts"] },
-  "scripts": { "test": "node --test test/*.test.mjs", "typecheck": "tsc --noEmit", "extcheck": "pi-extcheck ." },
-  "peerDependencies": { "@earendil-works/pi-coding-agent": ">=1.11.0" },
-  "devDependencies": { "@earendil-works/pi-coding-agent": "1.11.0", "@types/node": "24.13.3", "typescript": "6.0.3" }
+  "description": "Keep Orca terminal status in sync with Pi subagents and background jobs from Bitter Pi.",
+  "keywords": [
+    "pi-package",
+    "bitter-pi",
+    "orca"
+  ],
+  "pi": {
+    "extensions": [
+      "./index.ts"
+    ]
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "typecheck": "tsc --noEmit",
+    "extcheck": "pi-extcheck . --scenario lifecycle --prove",
+    "check": "npm run typecheck && npm test"
+  },
+  "peerDependencies": {
+    "@earendil-works/pi-coding-agent": ">=1.11.0"
+  },
+  "devDependencies": {
+    "@earendil-works/pi-coding-agent": "1.11.0",
+    "@types/node": "24.13.3",
+    "typescript": "6.0.3"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/zenworr/pi-orca.git"
+  },
+  "files": [
+    "index.ts"
+  ],
+  "engines": {
+    "node": ">=24"
+  }
 }
