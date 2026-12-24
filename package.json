@@ -1,0 +1,12 @@
+{
+  "name": "pi-orca",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Bitter Pi activity for Orca terminal sessions",
+  "keywords": ["pi-package"],
+  "pi": { "extensions": ["./index.ts"] },
+  "scripts": { "test": "node --test test/*.test.mjs", "typecheck": "tsc --noEmit", "extcheck": "pi-extcheck ." },
+  "peerDependencies": { "@earendil-works/pi-coding-agent": ">=1.11.0" },
+  "devDependencies": { "@earendil-works/pi-coding-agent": "1.11.0", "@types/node": "24.13.3", "typescript": "6.0.3" }
+}

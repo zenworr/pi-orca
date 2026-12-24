@@ -1,0 +1,48 @@
+#!/bin/bash
+# Always enter private namespaces before any use of Orca or Pi.
+set -euo pipefail
+cd "$(dirname "$(realpath "$0")")"
+umask 077
+mode=${1:-baseline}; shift || true
+case $mode in
+ baseline) bitter=${BASELINE_BITTER:-${BITTER_DIR:-$HOME/Projects/bitter-pi}};;
+ staged) bitter=${BITTER_DIR:-$HOME/Projects/bitter-pi};;
+ *) echo 'Usage: ./run baseline|staged [case ...]' >&2; exit 2;;
+esac
+orca=${ORCA_SERVER_DIR:-$HOME/.local/share/orca-server}
+pi=${PI_CLI:-$HOME/.pi/agent/install/releases/1.11.0/node_modules/.bin/pi}
+node=${NODE_BIN:-$HOME/.local/share/pi-node/current/bin/node}
+bridge=${BRIDGE_TS:-../../index.ts}
+grep -qx 'orca 1.4.321' "$orca/VERSION"
+[[ ${DELAY_MS:-200} =~ ^[0-9]{1,3}$ && ${OWNER_ONLY:-0} =~ ^[01]$ ]]
+[[ -x $orca/bin/orca-ide && -x $node && -f $pi ]]
+D=$(mktemp -d "$(realpath "${E2E_TMP:-$PWD}")/r.XXXXXX")
+trap 'rm -rf -- "$D"' EXIT
+# Short literal paths keep shell arguments and Unix domain sockets unambiguous.
+[[ $D =~ ^/[a-zA-Z0-9_./-]+$ && $D != /tmp/* && ${#D} -lt 65 ]] || {
+ echo 'Set E2E_TMP to a short private path outside /tmp.' >&2; exit 2;
+}
+mkdir -p "$D"/{work,tmp,bin,home/.pi/agent/extensions,bitter}
+cp mock.ts "$D/home/.pi/agent/extensions/"
+cp tap.cjs "$D/"
+ln -s "$(realpath "$orca/bin/orca-ide")" "$D/bin/orca-ide"
+ln -s "$(realpath "$node")" "$D/bin/node"
+ln -s "$(realpath "$pi")" "$D/bin/pi-cli"
+cat >"$D/bin/pi" <<'PI'
+#!/bin/bash
+exec node "$D/bin/pi-cli" --provider script --model main "$@"
+PI
+chmod +x "$D/bin/pi"
+if [[ $mode == staged ]]; then cp "$bridge" "$D/bridge.ts"; fi
+cp -r "$bitter"/{extensions,package.json,src} "$D/bitter/"
+cp test.py "$D/"
+cd "$D"
+env -i SHELL=/bin/bash HOME="$D/home" USER="$(id -un)" TERM=xterm-256color LANG=C.UTF-8 \
+ TMPDIR="$D/tmp" ORCA_USER_DATA_PATH="$D/o" D="$D" DELAY_MS="${DELAY_MS:-200}" \
+ OWNER_ONLY="${OWNER_ONLY:-0}" PI_OFFLINE=1 PI_SKIP_VERSION_CHECK=1 \
+ PATH="$D/bin:/usr/sbin:/usr/bin:/bin" \
+ unshare -Urnfp --kill-child --mount-proc sh -ec '
+  ip link set lo up
+  mount -t tmpfs tmpfs /tmp
+  exec python3 -Bu test.py "$@"
+ ' sh "$mode" "$@"

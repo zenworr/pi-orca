@@ -1,0 +1,73 @@
+import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  fauxProvider,
+  fauxAssistantMessage,
+  fauxToolCall,
+  contentText,
+} from "@earendil-works/pi-ai";
+export default function (pi: any) {
+  const faux = fauxProvider({
+    provider: "script",
+    models: [{ id: "main", contextWindow: 200000 }],
+  });
+  const log = (data: any) =>
+    appendFileSync(
+      `${process.env.D}/${process.env.TAG}.log`,
+      JSON.stringify({ time: Date.now(), ...data }) + "\n",
+    );
+  pi.on("session_start", (e: any, ctx: any) =>
+    log({
+      start: true,
+      reason: e.reason,
+      session: ctx.sessionManager.getSessionId(),
+      pane: !!process.env.ORCA_PANE_KEY,
+      owned: !!process.env.ORCA_PI_STATUS_OWNED,
+    }),
+  );
+  const memo = `${process.env.D}/${process.env.TAG}.memo`;
+  pi.registerCommand("away", {
+    handler: async (_: string, ctx: any) => {
+      writeFileSync(memo, ctx.sessionManager.getSessionFile());
+      await ctx.newSession();
+    },
+  });
+  pi.registerCommand("back", {
+    handler: async (_: string, ctx: any) => {
+      await ctx.switchSession(readFileSync(memo, "utf8"));
+    },
+  });
+  pi.on("message_end", ({ message: m }: any) => {
+    if (m.role === "assistant" && m.stopReason === "stop")
+      log({ reply: contentText(m.content) });
+  });
+  async function reply({ messages }: any) {
+    const m = messages.at(-1),
+      t = contentText(m.content).trim();
+    log({ role: m.role, tool: m.toolName, t });
+    if (
+      Number(process.env.DELAY_MS) > 0 &&
+      (m.role === "toolResult" || (m.role === "user" && t.startsWith("DO ")))
+    )
+      await new Promise((r) => setTimeout(r, Number(process.env.DELAY_MS)));
+    const call = (name: string, args: any) =>
+      fauxAssistantMessage(fauxToolCall(name, args), { stopReason: "toolUse" });
+    if (
+      m.role === "toolResult" &&
+      m.toolName === "agent_run" &&
+      messages.some(
+        (v: any) =>
+          v.role === "user" && contentText(v.content).startsWith("NEST "),
+      )
+    )
+      return call("wait", { completionOf: JSON.parse(t).id });
+    if (m.role === "user" && t.startsWith("NEST "))
+      return call("agent_run", JSON.parse(t.slice(5)));
+    if (m.role === "user" && t.startsWith("DO ")) {
+      const [name, args] = JSON.parse(t.slice(3));
+      return call(name, args);
+    }
+    return fauxAssistantMessage("ACK " + t.slice(0, 250));
+  }
+  faux.setResponses(Array(500).fill(reply));
+  pi.registerProvider(faux.provider);
+}
