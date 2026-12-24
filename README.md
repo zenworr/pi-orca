@@ -1,36 +1,34 @@
 # pi-orca
 
-**See when Pi is actually done.**
+A [Pi](https://pi.dev) extension that reports [Bitter Pi](https://github.com/zenworr/bitter-pi) subagent and background job activity to [Orca](https://github.com/stablyai/orca).
 
-If you run [Pi](https://pi.dev) in an [Orca](https://github.com/stablyai/orca) terminal, Pi can finish replying while [Bitter Pi](https://github.com/zenworr/bitter-pi) is still running tests or working with other agents. **pi-orca** keeps Orca’s status in sync with that work.
+Orca shows a card for each subagent. The terminal stays marked **Working** while any subagent or background job is active, even after Pi replies. Background jobs don’t get individual cards. Use `/jobs` in Pi to list them.
 
-| What’s happening | What you see in Orca |
-| --- | --- |
-| Pi says “Tests started” and the tests run in the background | **Working** |
-| Two subagents review your code | **Working** · one card for each agent |
-| The review is over but the tests are still running | **Working** |
-| Pi, the tests and both reviewers have finished | **Done** |
+## Installation
 
-## Install
-
-Run these commands where you normally run Pi. Already using the latest Bitter Pi? Skip the first line.
+Install both packages in the Pi profile that Orca uses. Skip the first command if you already have Bitter Pi installed from `main`.
 
 ```sh
 pi install git:github.com/zenworr/bitter-pi
 pi install git:github.com/zenworr/pi-orca
 ```
 
-Open a **new Pi terminal in Orca**. That’s it. There’s nothing to configure in pi-orca.
+Start a new Pi terminal in Orca. Reloading an existing session stops its running subagents and jobs.
 
-> [!NOTE]
-> Use Orca’s **Terminal**, not its built-in Chat. Start a fresh session rather than reloading one with active jobs, since reloading stops them.
+## Requirements
 
-## Try it in 20 seconds
+- Node.js 24 or later, Git and Pi 1.11 or later.
+- Bitter Pi’s Agents or Jobs extension from `main`. The `v1.5.2` release lacks the required events.
+- Orca’s Pi status hook enabled. The extension runs in interactive terminals only, not in Orca Chat.
 
-Ask Pi:
+Tested on Linux with Pi 1.11.0 and Orca 1.4.321.
 
-> Run `sleep 20` as a background job with notifications off. Say “Started” right away instead of waiting for it to finish.
+## Documentation
 
-Orca should stay **Working** after Pi replies. Type `/jobs` to see the timer running. When it finishes, Orca should switch to **Done** if nothing else is running.
+- [Troubleshooting and implementation notes](docs/guide.md)
+- [Development](docs/guide.md#development)
+- [Orca integration tests](test/orca/README.md)
 
-[Requirements & troubleshooting](docs/guide.md) · [How it works](docs/guide.md#how-it-works) · [Development](docs/guide.md#development) · [MIT license](LICENSE)
+## License
+
+[MIT](LICENSE)
