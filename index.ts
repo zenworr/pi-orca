@@ -14,6 +14,7 @@ export default function orca(pi: ExtensionAPI) {
   let restore: (() => void) | undefined;
   let release: (() => void) | undefined;
   let refresh: (() => void) | undefined;
+  let checkContinuation: (() => void) | undefined;
   pi.on('session_start', (_, ctx) => {
     if (ctx.mode !== 'tui') return;
     const sessionId = ctx.sessionManager.getSessionId();
@@ -21,8 +22,10 @@ export default function orca(pi: ExtensionAPI) {
     Reflect.set(process, retiredKey, retired);
     const live = new Set<string>();
     const workflow = `bitter:${sessionId}`;
+    const compact = `${workflow}:compact`;
     function emit(id: string, status: Phase) {
-      pi.events.emit(channel, { id, status, ...(id === workflow ? { mode: 'workflow' } : { agent: 'Bitter Pi' }) });
+      const hidden = id === workflow || id === compact;
+      pi.events.emit(channel, { id, status, ...(hidden ? { mode: 'workflow' } : { agent: 'Bitter Pi' }) });
     }
     function start(id: string) {
       if (live.has(id)) return;
@@ -77,6 +80,19 @@ export default function orca(pi: ExtensionAPI) {
         finish(id, phase);
       }
     }
+    // The compact tool ends one run before Bitter Pi starts the next. Keep this
+    // separate from job delivery: a summary can take much longer than two seconds.
+    function syncContinuation() {
+      let pending = false;
+      pi.events.emit('bitter-pi:session:status', {
+        sessionId,
+        respond: (s: { sessionId: string; continuing: boolean }) => {
+          if (s.sessionId === sessionId && s.continuing === true) pending = true;
+        },
+      });
+      if (pending) start(compact);
+      else finish(compact, 'completed');
+    }
     const off = [
       // Its factory resets a process-wide delivery queue. A child must not
       // load it, even if the hook later rejects the child's session events.
@@ -87,8 +103,13 @@ export default function orca(pi: ExtensionAPI) {
       listen('agents:end', s => agent(s, s.state === 'completed' ? 'completed' : s.state === 'error' ? 'failed' : 'aborted')),
       listen('agents:idle', () => refresh?.()),
       listen('jobs:changed', reconcile),
+      listen('session:continuation', syncContinuation),
     ];
-    refresh = () => { if (live.has(workflow)) reconcile(); };
+    checkContinuation = syncContinuation;
+    refresh = () => {
+      if (live.has(compact)) syncContinuation();
+      if (live.has(workflow)) reconcile();
+    };
     restore = () => {
       for (const id of retired.get(sessionId) ?? []) if (!live.has(id)) emit(id, 'aborted');
       retired.delete(sessionId);
@@ -100,9 +121,11 @@ export default function orca(pi: ExtensionAPI) {
     };
   });
   pi.on('resources_discover', () => restore?.());
+  // Orca may post Done in its agent_settled handler before ours runs.
+  pi.on('agent_end', () => checkContinuation?.());
   pi.on('agent_settled', () => refresh?.());
   pi.on('session_shutdown', () => {
     release?.();
-    release = refresh = restore = undefined;
+    release = refresh = restore = checkContinuation = undefined;
   });
 }

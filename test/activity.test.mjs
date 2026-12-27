@@ -111,3 +111,65 @@ test('only the managed status file stays in the root, never after shutdown', t =
   assert.equal(found.length, 1);
   assert.match(found[0], /\/extensions\/orca-agent-status\.ts$/);
 });
+
+test('compact holds through settlement, even after pending job delivery expires', t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const p = pane(t);
+  const holds = new Set();
+  p.events.on('task:subagent:lifecycle', e => {
+    assert.equal(e.mode, 'workflow');
+    if (e.status === 'started') holds.add(e.id);
+    else holds.delete(e.id);
+  });
+  let continuing = false;
+  p.events.on('bitter-pi:session:status', ({ sessionId, respond }) => {
+    assert.equal(sessionId, t.name);
+    respond({ sessionId, continuing });
+  });
+  p.pi.emit('agent_end');
+  assert.deepEqual(p.out, []);
+  p.jobs(true); p.busy.agents = true; p.jobs(false);
+  continuing = true;
+  p.pi.emit('agent_end'); // Orca may handle agent_settled before Bitter Pi does.
+  p.pi.emit('agent_settled');
+  t.mock.timers.tick(90_000);
+  assert.equal(holds.size, 1);
+  p.busy.agents = false;
+  p.events.emit('bitter-pi:agents:idle', { sessionId: t.name });
+  assert.equal(holds.size, 1);
+  continuing = false;
+  p.events.emit('bitter-pi:session:continuation', { sessionId: 'other', outcome: 'success' });
+  assert.equal(holds.size, 1);
+  p.pi.emit('agent_start');
+  p.events.emit('bitter-pi:session:continuation', { sessionId: t.name, outcome: 'success' });
+  assert.equal(holds.size, 0);
+});
+
+test('compact starts a hold before Orca can post Done; cancellation needs no second settle', t => {
+  const p = pane(t);
+  let continuing = true;
+  p.events.on('bitter-pi:session:status', ({ sessionId, respond }) => respond({ sessionId, continuing }));
+  p.pi.emit('agent_end');
+  assert.deepEqual(p.phases(), ['started']);
+  assert.equal(p.out[0].mode, 'workflow');
+  p.pi.emit('agent_settled');
+  assert.deepEqual(p.phases(), ['started']);
+  continuing = false;
+  p.events.emit('bitter-pi:session:continuation', { sessionId: t.name, outcome: 'cancelled' });
+  assert.deepEqual(p.phases(), ['started', 'completed']);
+  assert.equal(p.out[0].id, p.out[1].id);
+  p.pi.emit('session_shutdown', { reason: 'quit' });
+  assert.equal(p.bus.listenerCount('bitter-pi:session:continuation'), 0);
+});
+
+test('switching away during compact retires its hidden hold only on return', t => {
+  const p = pane(t);
+  p.events.on('bitter-pi:session:status', ({ sessionId, respond }) => respond({ sessionId, continuing: true }));
+  p.pi.emit('agent_end');
+  p.pi.emit('session_shutdown', { reason: 'resume' });
+  p.pi.emit('agent_end');
+  assert.deepEqual(p.phases(), ['started']);
+  assert.deepEqual(pane(t, 'tui', 'destination').out, []);
+  const restored = pane(t);
+  assert.deepEqual(restored.out, [{ ...p.out[0], status: 'aborted' }]);
+});

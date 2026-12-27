@@ -1,4 +1,4 @@
-import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import {
   fauxProvider,
   fauxAssistantMessage,
@@ -24,6 +24,19 @@ export default function (pi: any) {
       owned: !!process.env.ORCA_PI_STATUS_OWNED,
     }),
   );
+  if (process.env.TAG === "compact") {
+    const gate = `${process.env.D}/compact0`;
+    pi.on("session_before_compact", async () => {
+      writeFileSync(`${gate}.start`, String(process.pid));
+      for (let i = 0; i < 300 && !existsSync(`${gate}.go`); i++)
+        await new Promise((resolve) => setTimeout(resolve, 100));
+    });
+    pi.on("session_compact", () => {
+      log({ compacted: true });
+      writeFileSync(`${gate}.end`, "");
+    });
+    pi.events.on("bitter-pi:session:continuation", (e: any) => log({ continuation: e.outcome }));
+  }
   const memo = `${process.env.D}/${process.env.TAG}.memo`;
   pi.registerCommand("away", {
     handler: async (_: string, ctx: any) => {
@@ -41,8 +54,11 @@ export default function (pi: any) {
       log({ reply: contentText(m.content) });
   });
   async function reply({ messages }: any) {
-    const m = messages.at(-1),
-      t = contentText(m.content).trim();
+    // Bitter Pi may append context or worker-depth notes after a prompt or tool result.
+    const m = messages.findLast(
+      (v: any) => v.role !== "user" || !contentText(v.content).startsWith("[Pi] "),
+    );
+    const t = contentText(m.content).trim();
     log({ role: m.role, tool: m.toolName, t });
     if (
       Number(process.env.DELAY_MS) > 0 &&

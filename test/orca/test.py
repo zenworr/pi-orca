@@ -38,12 +38,19 @@ def until(fn, n=12):
 settings = {
     "defaultProvider": "script",
     "defaultModel": "main",
-    "extensions": [
-        str(D / f"bitter/extensions/{name}.ts") for name in ["agents", "jobs"]
+    # As in a normal install, Orca's local hooks load before Bitter Pi's packages.
+    "packages": [
+        {
+            "source": str(D / "bitter"),
+            "extensions": [
+                f"extensions/{name}.ts" for name in ("agents", "jobs", "session")
+            ],
+        }
     ],
+    "compaction": {"keepRecentTokens": 12},
 }
 if mode == "staged":
-    settings["packages"] = [str(D / "bridge")]
+    settings["packages"].append(str(D / "bridge"))
 (D / "home/.pi/agent/settings.json").write_text(json.dumps(settings))
 sp.run(["git", "init", "-q", work], check=True)
 sp.run(
@@ -126,6 +133,7 @@ suite = [
     "timeout",
     "draft",
     "collect",
+    "compact",
 ]
 cases = sys.argv[2:] or suite
 assert len(set(cases)) == len(cases) and set(cases) <= set(suite), suite
@@ -222,6 +230,8 @@ def agent(command):
 
 
 def submit(tag):
+    if tag == "compact":
+        return prompt(tag, do("compact"))
     cmd = worker(tag, 0)
     if tag in ("agent", "mixed", "nested", "cancel"):
         args = agent(cmd)
@@ -298,7 +308,8 @@ except:
     raise
 time.sleep(0.8)
 for t in cases:
-    assert any(v.get("reply", "").startswith('ACK {"id":') for v in rows(t)), rows(t)
+    if t != "compact":
+        assert any(v.get("reply", "").startswith('ACK {"id":') for v in rows(t)), rows(t)
     assert (
         not ended(t) and Path("/proc", Path(t + "0.start").read_text().strip()).exists()
     )
@@ -419,6 +430,10 @@ for t in cases:
         check(t, not wakes, "unexpected wake")
     if staged:
         check(t, ends == prior.get(t, int(t == "draft")) + 1, f"agent_end count {ends}")
+    if t == "compact":
+        check(t, any(v.get("compacted") for v in rows(t)), "no summary saved")
+        check(t, any(v.get("continuation") == "success" for v in rows(t)), "no continuation")
+        check(t, sum("reply" in v for v in rows(t)) == 2, "expected HELLO and resumed answer")
     if t == "collect":
         check(
             t,
