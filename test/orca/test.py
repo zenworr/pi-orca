@@ -134,6 +134,7 @@ suite = [
     "draft",
     "collect",
     "compact",
+    "veto",
 ]
 cases = sys.argv[2:] or suite
 assert len(set(cases)) == len(cases) and set(cases) <= set(suite), suite
@@ -230,7 +231,7 @@ def agent(command):
 
 
 def submit(tag):
-    if tag == "compact":
+    if tag in ("compact", "veto"):
         return prompt(tag, do("compact"))
     cmd = worker(tag, 0)
     if tag in ("agent", "mixed", "nested", "cancel"):
@@ -308,7 +309,7 @@ except:
     raise
 time.sleep(0.8)
 for t in cases:
-    if t != "compact":
+    if t not in ("compact", "veto"):
         assert any(v.get("reply", "").startswith('ACK {"id":') for v in rows(t)), rows(t)
     assert (
         not ended(t) and Path("/proc", Path(t + "0.start").read_text().strip()).exists()
@@ -430,6 +431,9 @@ for t in cases:
         check(t, not wakes, "unexpected wake")
     if staged:
         check(t, ends == prior.get(t, int(t == "draft")) + 1, f"agent_end count {ends}")
+    if t == "veto":
+        check(t, any(v.get("continuation") == "cancelled" for v in rows(t)), "no cancellation")
+        check(t, not ended(t) and sum("reply" in v for v in rows(t)) == 1, "unexpected resume")
     if t == "compact":
         check(t, any(v.get("compacted") for v in rows(t)), "no summary saved")
         check(t, any(v.get("continuation") == "success" for v in rows(t)), "no continuation")
@@ -449,11 +453,13 @@ for t in cases:
             not ended(t) and any(v.get("tool") == "stop" for v in rows(t)),
             "not cancelled",
         )
-    elif t not in ("reload", "resume", "timeout"):
+    elif t not in ("reload", "resume", "timeout", "veto"):
         check(t, ended(t), "worker did not finish")
     if t in ("reload", "resume", "cancel", "stopjob", "timeout"):
         pid = Path(t + "0.start").read_text().strip()
         check(t, not Path("/proc", pid).exists(), "worker still alive")
+    if t in ("reload", "resume"):
+        check(t, any(v.get("openWorkflow") for v in rows(t)), "workflow was not opened")
     if t in second or t in ("mixed", "batch"):
         check(t, ended(t, 1), "second worker did not finish")
     if any(i.startswith(t + ":") for i in issues):

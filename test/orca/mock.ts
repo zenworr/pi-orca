@@ -24,18 +24,29 @@ export default function (pi: any) {
       owned: !!process.env.ORCA_PI_STATUS_OWNED,
     }),
   );
-  if (process.env.TAG === "compact") {
-    const gate = `${process.env.D}/compact0`;
+  if (process.env.TAG === "compact" || process.env.TAG === "veto") {
+    const gate = `${process.env.D}/${process.env.TAG}0`;
     pi.on("session_before_compact", async () => {
       writeFileSync(`${gate}.start`, String(process.pid));
       for (let i = 0; i < 300 && !existsSync(`${gate}.go`); i++)
         await new Promise((resolve) => setTimeout(resolve, 100));
+      if (process.env.TAG === "veto") return { cancel: true };
     });
     pi.on("session_compact", () => {
       log({ compacted: true });
       writeFileSync(`${gate}.end`, "");
     });
     pi.events.on("bitter-pi:session:continuation", (e: any) => log({ continuation: e.outcome }));
+  }
+  // Leave a workflow open alongside the first job. On switch/reload the
+  // bridge must retire it without an end event, even if Orca parked its ID.
+  const tag = process.env.TAG;
+  if (tag === "resume" || tag === "reload") {
+    pi.on("tool_execution_start", (e: any, ctx: any) => {
+      if (e.toolName !== "job_run" || !e.args.command.includes(`${tag}0.start`)) return;
+      pi.events.emit("bitter-pi:workflow:start", { sessionId: ctx.sessionManager.getSessionId(), id: "open" });
+      log({ openWorkflow: true });
+    });
   }
   const memo = `${process.env.D}/${process.env.TAG}.memo`;
   pi.registerCommand("away", {

@@ -28,7 +28,10 @@ function pane(t, mode = 'tui', sessionId = t.name) {
     busy.jobs = active;
     events.emit('bitter-pi:jobs:changed', { sessionId, busy: active, visibleCount: 0 });
   }
-  return { pi, out, events, jobs, agent, busy, bus, phases: () => out.map(e => e.status) };
+  function workflow(phase, id, owner = sessionId) {
+    events.emit('bitter-pi:workflow:' + phase, { sessionId: owner, id });
+  }
+  return { pi, out, events, jobs, agent, workflow, busy, bus, phases: () => out.map(e => e.status) };
 }
 process.env.ORCA_PANE_KEY = 'test';
 delete process.env.ORCA_STRUCTURED_SESSION;
@@ -41,7 +44,7 @@ test('no integration outside an Orca Pi terminal', t => {
   const chat = pane(t);
   delete process.env.ORCA_STRUCTURED_SESSION;
   for (const p of [plain, chat, pane(t, 'rpc'), pane(t, 'print')]) {
-    p.jobs(true); p.agent('start','running'); assert.deepEqual(p.out, []);
+    p.workflow('start', 'x'); p.jobs(true); p.agent('start','running'); assert.deepEqual(p.out, []);
   }
 });
 
@@ -112,62 +115,49 @@ test('only the managed status file stays in the root, never after shutdown', t =
   assert.match(found[0], /\/extensions\/orca-agent-status\.ts$/);
 });
 
-test('compact holds through settlement, even after pending job delivery expires', t => {
+test('workflows outlive settlement and the job delivery timeout', t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const p = pane(t);
-  const holds = new Set();
-  p.events.on('task:subagent:lifecycle', e => {
-    assert.equal(e.mode, 'workflow');
-    if (e.status === 'started') holds.add(e.id);
-    else holds.delete(e.id);
-  });
-  let continuing = false;
-  p.events.on('bitter-pi:session:status', ({ sessionId, respond }) => {
-    assert.equal(sessionId, t.name);
-    respond({ sessionId, continuing });
-  });
-  p.pi.emit('agent_end');
-  assert.deepEqual(p.out, []);
   p.jobs(true); p.busy.agents = true; p.jobs(false);
-  continuing = true;
-  p.pi.emit('agent_end'); // Orca may handle agent_settled before Bitter Pi does.
-  p.pi.emit('agent_settled');
+  p.workflow('start', 'a');
+  assert.deepEqual(p.phases(), ['started', 'started']);
+  p.pi.emit('agent_end'); p.pi.emit('agent_settled');
   t.mock.timers.tick(90_000);
-  assert.equal(holds.size, 1);
-  p.busy.agents = false;
-  p.events.emit('bitter-pi:agents:idle', { sessionId: t.name });
-  assert.equal(holds.size, 1);
-  continuing = false;
-  p.events.emit('bitter-pi:session:continuation', { sessionId: 'other', outcome: 'success' });
-  assert.equal(holds.size, 1);
-  p.pi.emit('agent_start');
-  p.events.emit('bitter-pi:session:continuation', { sessionId: t.name, outcome: 'success' });
-  assert.equal(holds.size, 0);
+  assert.deepEqual(p.phases(), ['started', 'started', 'completed']);
+  assert.equal(p.out[2].id, p.out[0].id);
+  p.pi.emit('agent_start'); p.workflow('end', 'a');
+  assert.deepEqual(p.out[3], { ...p.out[1], status: 'completed' });
+  assert.ok(p.out.every(e => e.mode === 'workflow'));
 });
 
-test('compact starts a hold before Orca can post Done; cancellation needs no second settle', t => {
+test('overlapping workflows ignore foreign, malformed, repeated and unmatched events', t => {
   const p = pane(t);
-  let continuing = true;
-  p.events.on('bitter-pi:session:status', ({ sessionId, respond }) => respond({ sessionId, continuing }));
-  p.pi.emit('agent_end');
-  assert.deepEqual(p.phases(), ['started']);
-  assert.equal(p.out[0].mode, 'workflow');
-  p.pi.emit('agent_settled');
-  assert.deepEqual(p.phases(), ['started']);
-  continuing = false;
-  p.events.emit('bitter-pi:session:continuation', { sessionId: t.name, outcome: 'cancelled' });
-  assert.deepEqual(p.phases(), ['started', 'completed']);
-  assert.equal(p.out[0].id, p.out[1].id);
-  p.pi.emit('session_shutdown', { reason: 'quit' });
-  assert.equal(p.bus.listenerCount('bitter-pi:session:continuation'), 0);
+  for (const id of ['', undefined, 12]) p.workflow('start', id);
+  p.workflow('start', 'a', 'other'); p.workflow('end', 'missing');
+  assert.deepEqual(p.out, []);
+  p.workflow('start', 'a'); p.workflow('start', 'a'); p.workflow('start', 'b');
+  p.workflow('end', 'a', 'other'); p.workflow('end', 'b'); p.workflow('end', 'b');
+  p.workflow('end', 'a'); // Cancellation needs no further agent event.
+  assert.deepEqual(p.phases(), ['started', 'started', 'completed', 'completed']);
+  assert.notEqual(p.out[0].id, p.out[1].id);
+  assert.equal(p.out[1].id, p.out[2].id);
+  assert.equal(p.out[0].id, p.out[3].id);
 });
 
-test('switching away during compact retires its hidden hold only on return', t => {
+test('a workflow cannot release an agent with the same identifier', t => {
   const p = pane(t);
-  p.events.on('bitter-pi:session:status', ({ sessionId, respond }) => respond({ sessionId, continuing: true }));
-  p.pi.emit('agent_end');
+  p.agent('start', 'running'); p.workflow('start', 'a'); p.workflow('end', 'a');
+  p.agent('end', 'completed');
+  assert.deepEqual(p.out.map(e => e.mode), [undefined, 'workflow', 'workflow', undefined]);
+  assert.equal(p.out[0].id, p.out[3].id);
+});
+
+test('switching away retires a parked workflow only on return', t => {
+  const p = pane(t);
+  p.workflow('start', 'x');
   p.pi.emit('session_shutdown', { reason: 'resume' });
-  p.pi.emit('agent_end');
+  p.workflow('end', 'x');
+  for (const phase of ['start', 'end']) assert.equal(p.bus.listenerCount('bitter-pi:workflow:' + phase), 0);
   assert.deepEqual(p.phases(), ['started']);
   assert.deepEqual(pane(t, 'tui', 'destination').out, []);
   const restored = pane(t);

@@ -14,7 +14,6 @@ export default function orca(pi: ExtensionAPI) {
   let restore: (() => void) | undefined;
   let release: (() => void) | undefined;
   let refresh: (() => void) | undefined;
-  let checkContinuation: (() => void) | undefined;
   pi.on('session_start', (_, ctx) => {
     if (ctx.mode !== 'tui') return;
     const sessionId = ctx.sessionManager.getSessionId();
@@ -22,9 +21,9 @@ export default function orca(pi: ExtensionAPI) {
     Reflect.set(process, retiredKey, retired);
     const live = new Set<string>();
     const workflow = `bitter:${sessionId}`;
-    const compact = `${workflow}:compact`;
+    const workflowPrefix = `bitter-workflow:${sessionId}:`;
     function emit(id: string, status: Phase) {
-      const hidden = id === workflow || id === compact;
+      const hidden = id === workflow || id.startsWith(workflowPrefix);
       pi.events.emit(channel, { id, status, ...(hidden ? { mode: 'workflow' } : { agent: 'Bitter Pi' }) });
     }
     function start(id: string) {
@@ -80,18 +79,12 @@ export default function orca(pi: ExtensionAPI) {
         finish(id, phase);
       }
     }
-    // The compact tool ends one run before Bitter Pi starts the next. Keep this
-    // separate from job delivery: a summary can take much longer than two seconds.
-    function syncContinuation() {
-      let pending = false;
-      pi.events.emit('bitter-pi:session:status', {
-        sessionId,
-        respond: (s: { sessionId: string; continuing: boolean }) => {
-          if (s.sessionId === sessionId && s.continuing === true) pending = true;
-        },
-      });
-      if (pending) start(compact);
-      else finish(compact, 'completed');
+    // Explicit workflows can span several runs. Only their owner can end them.
+    function workflowEvent(s: Activity, phase: 'started' | 'completed') {
+      if (typeof s.id !== 'string' || !s.id) return;
+      const id = workflowPrefix + s.id;
+      if (phase === 'started') start(id);
+      else finish(id, phase);
     }
     const off = [
       // Its factory resets a process-wide delivery queue. A child must not
@@ -103,11 +96,10 @@ export default function orca(pi: ExtensionAPI) {
       listen('agents:end', s => agent(s, s.state === 'completed' ? 'completed' : s.state === 'error' ? 'failed' : 'aborted')),
       listen('agents:idle', () => refresh?.()),
       listen('jobs:changed', reconcile),
-      listen('session:continuation', syncContinuation),
+      listen('workflow:start', s => workflowEvent(s, 'started')),
+      listen('workflow:end', s => workflowEvent(s, 'completed')),
     ];
-    checkContinuation = syncContinuation;
     refresh = () => {
-      if (live.has(compact)) syncContinuation();
       if (live.has(workflow)) reconcile();
     };
     restore = () => {
@@ -121,11 +113,9 @@ export default function orca(pi: ExtensionAPI) {
     };
   });
   pi.on('resources_discover', () => restore?.());
-  // Orca may post Done in its agent_settled handler before ours runs.
-  pi.on('agent_end', () => checkContinuation?.());
   pi.on('agent_settled', () => refresh?.());
   pi.on('session_shutdown', () => {
     release?.();
-    release = refresh = restore = checkContinuation = undefined;
+    release = refresh = restore = undefined;
   });
 }
